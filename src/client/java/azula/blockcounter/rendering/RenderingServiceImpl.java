@@ -14,6 +14,8 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.fabricmc.loader.api.FabricLoader;
+import net.irisshaders.iris.api.v0.IrisApi;
+import net.irisshaders.iris.api.v0.IrisProgram;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.StagedVertexBuffer;
@@ -37,18 +39,18 @@ public class RenderingServiceImpl implements RenderingService {
 
     private final static RenderPipeline QUAD_PIPELINE = RenderPipelines.register(
             RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
+                    .withDepthStencilState(Optional.empty())
                     .withLocation(Identifier.fromNamespaceAndPath(BlockCounterClient.MOD_ID, "pipeline/quad"))
                     .withVertexBinding(BINDING_INDEX, DefaultVertexFormat.POSITION_COLOR)
-                    .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
                     .withColorTargetState(new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_ALL))
                     .build()
     );
 
     private final static RenderPipeline LINE_PIPELINE = RenderPipelines.register(
             RenderPipeline.builder(RenderPipelines.LINES_SNIPPET)
+                    .withDepthStencilState(Optional.empty())
                     .withLocation(Identifier.fromNamespaceAndPath(BlockCounterClient.MOD_ID, "pipeline/line"))
                     .withVertexBinding(BINDING_INDEX, DefaultVertexFormat.POSITION_COLOR_NORMAL_LINE_WIDTH)
-                    .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
                     .withColorTargetState(new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_ALL))
                     .build()
     );
@@ -62,10 +64,10 @@ public class RenderingServiceImpl implements RenderingService {
 
     public RenderingServiceImpl() {
         boolean usingIris = FabricLoader.getInstance().isModLoaded("iris");
-//        if (usingIris) {
-//            IrisApi.getInstance().assignPipeline(LINE_PIPELINE, IrisProgram.LINES);
-//            IrisApi.getInstance().assignPipeline(QUAD_PIPELINE, IrisProgram.BASIC);
-//        }
+        if (usingIris) {
+            IrisApi.getInstance().assignPipeline(LINE_PIPELINE, IrisProgram.LINES);
+            IrisApi.getInstance().assignPipeline(QUAD_PIPELINE, IrisProgram.BASIC);
+        }
     }
 
     public void setRenderColors(BlockCounterModMenuConfig config) {
