@@ -2,20 +2,21 @@ package azula.blockcounter.rendering;
 
 import azula.blockcounter.BlockCounterClient;
 import azula.blockcounter.config.BlockCounterModMenuConfig;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.*;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.fabricmc.loader.api.FabricLoader;
-import net.irisshaders.iris.api.v0.IrisApi;
-import net.irisshaders.iris.api.v0.IrisProgram;
+//import net.irisshaders.iris.api.v0.IrisApi;
+//import net.irisshaders.iris.api.v0.IrisProgram;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.StagedVertexBuffer;
@@ -65,8 +66,8 @@ public class RenderingServiceImpl implements RenderingService {
     public RenderingServiceImpl() {
         boolean usingIris = FabricLoader.getInstance().isModLoaded("iris");
         if (usingIris) {
-            IrisApi.getInstance().assignPipeline(LINE_PIPELINE, IrisProgram.LINES);
-            IrisApi.getInstance().assignPipeline(QUAD_PIPELINE, IrisProgram.BASIC);
+//            IrisApi.getInstance().assignPipeline(LINE_PIPELINE, IrisProgram.LINES);
+//            IrisApi.getInstance().assignPipeline(QUAD_PIPELINE, IrisProgram.BASIC);
         }
     }
 

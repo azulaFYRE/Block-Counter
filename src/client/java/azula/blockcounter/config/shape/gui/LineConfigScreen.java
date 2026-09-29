@@ -143,13 +143,13 @@ public class LineConfigScreen extends Screen {
 
     @Override
     public void extractRenderState(@NotNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
-        this.twoAxisWidget.visible = this.configService.isAxisAligned();
+        this.twoAxisWidget.setVisible(this.configService.isAxisAligned());
 
         boolean canPlace = this.configService.canPlaceLine();
 
-        this.offsetXSlider.visible = canPlace;
-        this.offsetYSlider.visible = canPlace;
-        this.offsetZSlider.visible = canPlace;
+        this.offsetXSlider.setVisible(canPlace);
+        this.offsetYSlider.setVisible(canPlace);
+        this.offsetZSlider.setVisible(canPlace);
 
         if (canPlace) {
             graphics.text(this.font, "Offset",
