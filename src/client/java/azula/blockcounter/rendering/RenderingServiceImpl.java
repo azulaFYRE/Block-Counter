@@ -18,10 +18,10 @@ import net.fabricmc.loader.api.FabricLoader;
 //import net.irisshaders.iris.api.v0.IrisApi;
 //import net.irisshaders.iris.api.v0.IrisProgram;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.StagedVertexBuffer;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -38,23 +38,37 @@ public class RenderingServiceImpl implements RenderingService {
 
     private static final int BINDING_INDEX = 0;
 
-    private final static RenderPipeline QUAD_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
-                    .withDepthStencilState(Optional.empty())
-                    .withLocation(Identifier.fromNamespaceAndPath(BlockCounterClient.MOD_ID, "pipeline/quad"))
-                    .withVertexBinding(BINDING_INDEX, DefaultVertexFormat.POSITION_COLOR)
-                    .withColorTargetState(new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_ALL))
-                    .build()
-    );
+    private static final RenderPipeline QUAD_PIPELINE = RenderPipelines.dynamicPipeline(null, "pipeline/block_counter_quad", (_) -> {
+        RenderPipeline.Builder builder = RenderPipeline
+                .builder(RenderPipelines.GLOBALS_SNIPPET)
+                .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+                .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+                .withBindGroupLayout(BindGroupLayouts.FOG)
+                .withVertexShader("core/position_color")
+                .withFragmentShader("core/position_color")
+                .withPrimitiveTopology(PrimitiveTopology.QUADS)
+                .withDepthStencilState(Optional.empty())
+                .withVertexBinding(BINDING_INDEX, DefaultVertexFormat.POSITION_COLOR)
+                .withColorTargetState(new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_ALL));
 
-    private final static RenderPipeline LINE_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.LINES_SNIPPET)
-                    .withDepthStencilState(Optional.empty())
-                    .withLocation(Identifier.fromNamespaceAndPath(BlockCounterClient.MOD_ID, "pipeline/line"))
-                    .withVertexBinding(BINDING_INDEX, DefaultVertexFormat.POSITION_COLOR_NORMAL_LINE_WIDTH)
-                    .withColorTargetState(new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_ALL))
-                    .build()
-    );
+        return RenderPipelines.finishDynamicPipeline(builder, "block_counter", false, null, null, "_quad");
+    });
+
+    private static final RenderPipeline LINE_PIPELINE = RenderPipelines.dynamicPipeline(null, "pipeline/block_counter_line", (_) -> {
+        RenderPipeline.Builder builder = RenderPipeline
+                .builder(RenderPipelines.GLOBALS_SNIPPET)
+                .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+                .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+                .withBindGroupLayout(BindGroupLayouts.FOG)
+                .withPrimitiveTopology(PrimitiveTopology.DEBUG_LINES)
+                .withVertexShader("core/rendertype_lines")
+                .withFragmentShader("core/rendertype_lines")
+                .withDepthStencilState(Optional.empty())
+                .withVertexBinding(BINDING_INDEX, DefaultVertexFormat.POSITION_COLOR_NORMAL_LINE_WIDTH)
+                .withColorTargetState(new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_ALL));
+
+        return RenderPipelines.finishDynamicPipeline(builder, "block_counter", false, null, null, "_line");
+    });
 
     private static final StagedVertexBuffer quadStagedBuffer = new StagedVertexBuffer(() -> "Quad Buffer", RenderType.SMALL_BUFFER_SIZE);
     private static final StagedVertexBuffer lineStagedBuffer = new StagedVertexBuffer(() -> "Line Buffer", RenderType.SMALL_BUFFER_SIZE);

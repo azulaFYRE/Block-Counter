@@ -9,10 +9,11 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.NotNull;
+import org.jspecify.annotations.NonNull;
 
 @Environment(EnvType.CLIENT)
 public class LineConfigScreen extends Screen {
@@ -131,7 +132,7 @@ public class LineConfigScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+    public void extractBackground(final GuiGraphicsExtractor graphics) {
         graphics.blit(RenderPipelines.GUI_TEXTURED,
                 BACKGROUND_TEXTURE,
                 (width - configWidth) / 2,
@@ -142,7 +143,7 @@ public class LineConfigScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(@NotNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+    public void extractRenderState(final @NonNull GuiGraphicsExtractor graphics) {
         this.twoAxisWidget.setVisible(this.configService.isAxisAligned());
 
         boolean canPlace = this.configService.canPlaceLine();
@@ -159,6 +160,6 @@ public class LineConfigScreen extends Screen {
                     true);
         }
 
-        super.extractRenderState(graphics, mouseX, mouseY, a);
+        super.extractRenderState(graphics);
     }
 }
