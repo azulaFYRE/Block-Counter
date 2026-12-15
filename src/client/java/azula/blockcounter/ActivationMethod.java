@@ -1,7 +1,7 @@
 package azula.blockcounter;
 
 public enum ActivationMethod {
-    CLICK("text.autoconfig.blockcounter.click"),
+    MOUSE("text.autoconfig.blockcounter.mouse"),
     STANDING("text.autoconfig.blockcounter.standing");
 
     private final String name;

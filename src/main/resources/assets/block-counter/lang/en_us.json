@@ -27,7 +27,7 @@
   "text.autoconfig.blockcounter.color.gray": "Gray",
   "text.autoconfig.blockcounter.color.yellow": "Yellow",
   "text.autoconfig.blockcounter.color.white": "White",
-  "text.autoconfig.blockcounter.click": "Click",
+  "text.autoconfig.blockcounter.mouse": "Mouse",
   "text.autoconfig.blockcounter.standing": "Standing",
   "text.autoconfig.blockcounter.messageDisplay.chat": "Chat",
   "text.autoconfig.blockcounter.messageDisplay.aboveHotbar": "Above Hotbar",
@@ -37,6 +37,7 @@
   "key.category.blockcounter.category": "Block Counter",
   "text.blockcounter.option.activationKey": "Activation Key",
   "text.blockcounter.option.configMenuKey": "Open Config Menu",
+  "text.blockcounter.option.mouseSelectionKey": "Mouse Activation Key",
   "option.blockcounter.offset.x": "X:",
   "option.blockcounter.offset.y": "Y:",
   "option.blockcounter.offset.z": "Z:"

@@ -5,8 +5,8 @@ import azula.blockcounter.config.RenderType;
 import azula.blockcounter.config.shape.LineConfigService;
 import azula.blockcounter.util.BlockCalculations;
 import azula.blockcounter.util.Random;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderPassRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelTerrainRenderContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -30,7 +30,7 @@ public class BlockRenderingServiceImpl implements BlockRenderingService {
     }
 
     @Override
-    public void extractStandingSelection(LevelExtractionContext context, Vec3 firstPos, BlockPos lockPos) {
+    public void extractStandingSelection(Vec3 firstPos, BlockPos lockPos) {
         Minecraft client = Minecraft.getInstance();
         assert client.player != null;
 
@@ -46,12 +46,11 @@ public class BlockRenderingServiceImpl implements BlockRenderingService {
 
         Vec3 fixedFirst = new Vec3(blockPosFirst);
 
-        this.extractLine(context, fixedFirst, toRender, false);
+        this.extractLine(fixedFirst, toRender);
     }
 
     @Override
-    public void extractClickSelection(LevelExtractionContext context, Vec3 firstPos, BlockPos lockPos) {
-
+    public void extractMouseSelection(Vec3 firstPos, BlockPos lockPos) {
         if (firstPos != null) {
             Vec3 secondPos = getCrosshairBlockPos();
 
@@ -60,24 +59,40 @@ public class BlockRenderingServiceImpl implements BlockRenderingService {
             }
 
             if (secondPos != null) {
-                this.extractLine(context, firstPos, secondPos, true);
+                this.extractLine(firstPos, secondPos);
             }
         }
-
     }
 
     @Override
-    public void renderSelection(RenderType renderType, LevelRenderContext context) {
+    public void prepareSelection(RenderType renderType, LevelTerrainRenderContext context) {
         this.renderingService.setRenderColors(BlockCounterClient.getInstance().getConfig());
 
         switch (renderType) {
-            case SOLID -> this.renderingService.renderQuadBuffer(context, this.blockRenderState);
-            case EDGE_ONLY -> this.renderingService.renderLineBuffer(context, this.blockRenderState);
+            case SOLID -> this.renderingService.prepareQuadBuffer(context, this.blockRenderState);
+            case EDGE_ONLY -> this.renderingService.prepareLineBuffer(context, this.blockRenderState);
             case SOLID_EDGE -> {
-                this.renderingService.renderQuadBuffer(context, this.blockRenderState);
-                this.renderingService.renderLineBuffer(context, this.blockRenderState);
+                this.renderingService.prepareQuadBuffer(context, this.blockRenderState);
+                this.renderingService.prepareLineBuffer(context, this.blockRenderState);
             }
         }
+    }
+
+    @Override
+    public void renderSelection(RenderType renderType, LevelRenderPassRenderContext context) {
+        switch (renderType) {
+            case SOLID -> this.renderingService.renderQuadBuffer(context);
+            case EDGE_ONLY -> this.renderingService.renderLineBuffer(context);
+            case SOLID_EDGE -> {
+                this.renderingService.renderQuadBuffer(context);
+                this.renderingService.renderLineBuffer(context);
+            }
+        }
+    }
+
+    @Override
+    public void endFrame(RenderType renderType) {
+        this.renderingService.endFrame(renderType);
     }
 
     private Vec3 getCrosshairBlockPos() {
@@ -99,25 +114,24 @@ public class BlockRenderingServiceImpl implements BlockRenderingService {
         return rayCastResult.getLocation();
     }
 
-    private void extractLine(LevelExtractionContext context, Vec3 firstPos, Vec3 secondPos, boolean isClick) {
-
+    private void extractLine(Vec3 firstPos, Vec3 secondPos) {
         LineConfigService shapeService = BlockCounterClient.getInstance().getLineConfigService();
 
         if (shapeService.isAxisAligned()) {
 
             if (!shapeService.isTwoAxis()) {
-                this.extractSingleLine(context, firstPos, secondPos, isClick);
+                this.extractSingleLine(firstPos, secondPos);
             } else {
-                this.extractDoubleLine(context, firstPos, secondPos, isClick);
+                this.extractDoubleLine(firstPos, secondPos);
             }
 
         } else {
-            this.extractFreeLine(context, firstPos, secondPos, isClick);
+            this.extractFreeLine(firstPos, secondPos);
         }
 
     }
 
-    private void extractSingleLine(LevelExtractionContext context, Vec3 firstPos, Vec3 secondPos, boolean isClick) {
+    private void extractSingleLine(Vec3 firstPos, Vec3 secondPos) {
 
         LineConfigService service = BlockCounterClient.getInstance().getLineConfigService();
         Vec3i offset = new Vec3i(service.getXOffset(), service.getYOffset(), service.getZOffset());
@@ -170,7 +184,7 @@ public class BlockRenderingServiceImpl implements BlockRenderingService {
         this.blockRenderState = new BlockCounterRenderState(renders);
     }
 
-    private void extractDoubleLine(LevelExtractionContext context, Vec3 firstPos, Vec3 secondPos, boolean isClick) {
+    private void extractDoubleLine(Vec3 firstPos, Vec3 secondPos) {
 
         Vec3i firstPosInt = Random.toIntVec(firstPos);
         Vec3 firstStart = new Vec3(firstPosInt.getX(), firstPosInt.getY(), firstPosInt.getZ());
@@ -192,7 +206,7 @@ public class BlockRenderingServiceImpl implements BlockRenderingService {
             firstEnd = new Vec3(firstStart.x, firstStart.y, secondStart.z);
         }
 
-        this.extractSingleLine(context, firstStart, firstEnd, isClick);
+        this.extractSingleLine(firstStart, firstEnd);
 
         Vec3 secondEnd;
         if (second.equals(Direction.Axis.X)) {
@@ -203,13 +217,13 @@ public class BlockRenderingServiceImpl implements BlockRenderingService {
             secondEnd = new Vec3(firstEnd.x, firstEnd.y, secondStart.z);
         }
 
-        this.extractSingleLine(context, firstEnd, secondEnd, isClick);
+        this.extractSingleLine(firstEnd, secondEnd);
 
     }
 
     // 3D Line Drawing algorithm with slight tweaks
     // https://www.geeksforgeeks.org/bresenhams-algorithm-for-3-d-line-drawing/
-    private void extractFreeLine(LevelExtractionContext context, Vec3 firstPos, Vec3 secondPos, boolean isClick) {
+    private void extractFreeLine(Vec3 firstPos, Vec3 secondPos) {
         LineConfigService service = BlockCounterClient.getInstance().getLineConfigService();
         Vec3i offset = new Vec3i(service.getXOffset(), service.getYOffset(), service.getZOffset());
 

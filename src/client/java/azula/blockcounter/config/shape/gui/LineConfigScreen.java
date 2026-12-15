@@ -6,6 +6,7 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
@@ -133,7 +134,7 @@ public class LineConfigScreen extends Screen {
 
     @Override
     public void extractBackground(final GuiGraphicsExtractor graphics) {
-        graphics.blit(RenderPipelines.GUI_TEXTURED,
+        graphics.blit(GuiPipeline.OPAQUE_TEXTURED_BACKGROUND,
                 BACKGROUND_TEXTURE,
                 (width - configWidth) / 2,
                 (height - configHeight) / 2,

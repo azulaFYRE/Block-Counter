@@ -14,12 +14,25 @@ import me.shedaniel.autoconfig.AutoConfig;
 import me.shedaniel.autoconfig.ConfigHolder;
 import me.shedaniel.autoconfig.serializer.Toml4jConfigSerializer;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.KeyboardHandler;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Overlay;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.debug.GameModeSwitcherScreen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.KeyboardInput;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
@@ -33,6 +46,8 @@ import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.script.ScriptEngine;
+import java.awt.event.MouseEvent;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -47,17 +62,17 @@ public class BlockCounterClient implements ClientModInitializer {
 
     public static KeyMapping activationKey;
     public static KeyMapping configMenuKey;
+    public static KeyMapping mouseActivationKey;
 
     private final AtomicReference<ActivationStep> standStep = new AtomicReference<>();
-    private final AtomicReference<ActivationStep> clickStep = new AtomicReference<>();
+    private final AtomicReference<ActivationStep> mouseStep = new AtomicReference<>();
 
     private BlockCounterModMenuConfig config;
 
     private Vec3 firstPosition;
     private Vec3 secondPosition;
 
-    private boolean didRightClick = false;
-    private boolean activateKeyDown = false;
+    private boolean doRender = false;
 
     @Override
     public void onInitializeClient() {
@@ -87,33 +102,36 @@ public class BlockCounterClient implements ClientModInitializer {
                 blockCounterCategory
         ));
 
+        // Mouse activation keyBinding
+        mouseActivationKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "text.blockcounter.option.mouseSelectionKey",
+                InputConstants.Type.MOUSE,
+                InputConstants.MOUSE_BUTTON_RIGHT,
+                blockCounterCategory
+        ));
 
         // Handle activation key press
         standStep.set(ActivationStep.FINISHED);
-        clickStep.set(ActivationStep.FINISHED);
+        mouseStep.set(ActivationStep.FINISHED);
 
         // Handle Standing Activation Method
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
 
-            // Check for menu key
-            if (configMenuKey.isDown()) {
-                client.setScreenAndShow(new LineConfigScreen(this.lineConfigService, client.gui.screen()));
-            }
-
-            if (activationKey.isDown() && !this.activateKeyDown) {
-                if (config.activationMethod.equals(ActivationMethod.STANDING)) {
-                    handleStanding(client.player);
-                } else {
-                    handleClickActivation(client.player);
-                }
-            }
-
-            this.activateKeyDown = activationKey.isDown();
-
             if (client.player != null) {
-                boolean didClick = client.mouseHandler.isRightPressed();
+                // Check for menu key
+                if (configMenuKey.consumeClick()) {
+                    client.setScreenAndShow(new LineConfigScreen(this.lineConfigService, client.gui.screen()));
+                }
 
-                if (didClick && !this.didRightClick && config.activationMethod.equals(ActivationMethod.CLICK)) {
+                if (activationKey.consumeClick()) {
+                    if (config.activationMethod.equals(ActivationMethod.STANDING)) {
+                        handleStanding(client.player);
+                    } else {
+                        handleMouseActivation(client.player);
+                    }
+                }
+
+                if (mouseActivationKey.consumeClick() && config.activationMethod.equals(ActivationMethod.MOUSE)) {
                     LocalPlayer player = client.player;
                     HitResult hitResult = player.raycastHitResult(0, Objects.requireNonNull(client.getCameraEntity()));
 
@@ -126,40 +144,35 @@ public class BlockCounterClient implements ClientModInitializer {
                         hitPos = new Vec3(Random.toIntVec(hitResult.getLocation()));
                     }
 
-                    handleClick(client.player, hitPos);
+                    handleMouse(client.player, hitPos);
                 }
-
-                this.didRightClick = didClick;
             }
 
         });
 
         UseBlockCallback.EVENT.register((_, _, _, _) -> {
-            if (this.config.activationMethod.equals(ActivationMethod.CLICK)) {
-                if (this.lineConfigService.canPlaceLine()) {
-                    if (this.clickStep.get().equals(ActivationStep.STARTED)) {
-                        return InteractionResult.FAIL;
-                    } else if (this.clickStep.get().equals(ActivationStep.DURING) && this.secondPosition == null) {
-                        return InteractionResult.FAIL;
-                    } else {
-                        return InteractionResult.PASS;
-                    }
+            if (!Minecraft.getInstance().options.keyUse.same(mouseActivationKey)) return InteractionResult.PASS;
+            if (!this.config.activationMethod.equals(ActivationMethod.MOUSE)) return InteractionResult.PASS;
+
+            if (this.lineConfigService.canPlaceLine()) {
+                if (this.mouseStep.get().equals(ActivationStep.STARTED)) {
+                    return InteractionResult.FAIL;
+                } else if (this.mouseStep.get().equals(ActivationStep.DURING) && this.secondPosition == null) {
+                    return InteractionResult.FAIL;
                 } else {
-                    if (!this.clickStep.get().equals(ActivationStep.FINISHED)) {
-                        return InteractionResult.FAIL;
-                    } else {
-                        return InteractionResult.PASS;
-                    }
+                    return InteractionResult.PASS;
                 }
             } else {
-                return InteractionResult.PASS;
+                if (!this.mouseStep.get().equals(ActivationStep.FINISHED)) {
+                    return InteractionResult.FAIL;
+                } else {
+                    return InteractionResult.PASS;
+                }
             }
-
         });
 
         // Extraction phase here
-        LevelExtractionEvents.END_EXTRACTION.register(context -> {
-
+        LevelExtractionEvents.END_EXTRACTION.register(_ -> {
             if (firstPosition == null) return;
 
             BlockPos lockPos = null;
@@ -173,19 +186,18 @@ public class BlockCounterClient implements ClientModInitializer {
 
             if (config.activationMethod.equals(ActivationMethod.STANDING)) {
                 blockRenderingService.extractStandingSelection(
-                        context,
                         firstPosition,
                         lockPos);
             } else {
-                blockRenderingService.extractClickSelection(
-                        context,
+                blockRenderingService.extractMouseSelection(
                         firstPosition,
                         lockPos);
             }
         });
 
         // Block rendering
-        LevelRenderEvents.END_MAIN.register(context -> {
+        LevelRenderEvents.BEFORE_RENDER_PASS.register(context -> {
+            this.doRender = false;
             if (firstPosition == null) return;
 
             if (this.lineConfigService.canPlaceLine()) {
@@ -194,13 +206,26 @@ public class BlockCounterClient implements ClientModInitializer {
                         return;
                     }
                 } else {
-                    if (this.clickStep.get().equals(ActivationStep.FINISHED)) {
+                    if (this.mouseStep.get().equals(ActivationStep.FINISHED)) {
                         return;
                     }
                 }
             }
 
+            this.blockRenderingService.prepareSelection(config.renderType, context);
+            this.doRender = true;
+        });
+
+        LevelRenderEvents.END_MAIN.register(context -> {
+            if (!this.doRender) return;
+
             this.blockRenderingService.renderSelection(config.renderType, context);
+        });
+
+        LevelRenderEvents.AFTER_RENDER_PASS.register(_ -> {
+            if (!this.doRender) return;
+
+            this.blockRenderingService.endFrame(config.renderType);
         });
     }
 
@@ -236,23 +261,23 @@ public class BlockCounterClient implements ClientModInitializer {
         }
     }
 
-    private void handleClickActivation(LocalPlayer player) {
-        if (clickStep.get().equals(ActivationStep.FINISHED)) {
+    private void handleMouseActivation(LocalPlayer player) {
+        if (mouseStep.get().equals(ActivationStep.FINISHED)) {
 
             if (config.msgDisplayLocation.equals(MessageDisplay.CHAT)) {
-                player.sendSystemMessage(Component.literal("Right click first position...")
+                player.sendSystemMessage(Component.literal("Select first position...")
                         .withStyle(Random.chatColorToFormat(config.chatColor)));
             } else {
-                player.sendOverlayMessage(Component.literal("Right click first position...")
+                player.sendOverlayMessage(Component.literal("Select first position...")
                         .withStyle(Random.chatColorToFormat(config.chatColor)));
             }
 
             firstPosition = null;
             secondPosition = null;
 
-            clickStep.set(ActivationStep.STARTED);
+            mouseStep.set(ActivationStep.STARTED);
 
-        } else if (clickStep.get().equals(ActivationStep.STARTED)) {
+        } else if (mouseStep.get().equals(ActivationStep.STARTED)) {
 
             if (config.msgDisplayLocation.equals(MessageDisplay.CHAT)) {
                 player.sendSystemMessage(Component.literal("Block count aborted.")
@@ -262,37 +287,37 @@ public class BlockCounterClient implements ClientModInitializer {
                         .withStyle(Random.chatColorToFormat(config.chatColor)));
             }
 
-            clickStep.set(ActivationStep.FINISHED);
+            mouseStep.set(ActivationStep.FINISHED);
 
             firstPosition = null;
             secondPosition = null;
         } else {
-            clickStep.set(ActivationStep.FINISHED);
+            mouseStep.set(ActivationStep.FINISHED);
 
             firstPosition = null;
             secondPosition = null;
         }
     }
 
-    private void handleClick(LocalPlayer player, Vec3 pos) {
+    private void handleMouse(LocalPlayer player, Vec3 pos) {
 
-        if (clickStep.get().equals(ActivationStep.STARTED)) {
+        if (mouseStep.get().equals(ActivationStep.STARTED)) {
             firstPosition = pos;
             secondPosition = null;
 
             printFirst(player);
 
-            clickStep.set(ActivationStep.DURING);
+            mouseStep.set(ActivationStep.DURING);
 
             if (config.msgDisplayLocation.equals(MessageDisplay.CHAT)) {
-                player.sendSystemMessage(Component.literal("Right click second position...")
+                player.sendSystemMessage(Component.literal("Select second position...")
                         .withStyle(Random.chatColorToFormat(config.chatColor)));
             } else {
-                player.sendOverlayMessage(Component.literal("Right click second position...")
+                player.sendOverlayMessage(Component.literal("Select second position...")
                         .withStyle(Random.chatColorToFormat(config.chatColor)));
             }
 
-        } else if (clickStep.get().equals(ActivationStep.DURING)) {
+        } else if (mouseStep.get().equals(ActivationStep.DURING)) {
             if (!this.lineConfigService.canPlaceLine()) {
                 secondPosition = pos;
 
@@ -301,7 +326,7 @@ public class BlockCounterClient implements ClientModInitializer {
                 firstPosition = null;
                 secondPosition = null;
 
-                clickStep.set(ActivationStep.FINISHED);
+                mouseStep.set(ActivationStep.FINISHED);
             } else {
                 if (secondPosition == null) {
                     secondPosition = pos;
@@ -335,7 +360,7 @@ public class BlockCounterClient implements ClientModInitializer {
 
     private void printSecond(LocalPlayer player) {
         boolean simplify = config.simplifiedMessages;
-        boolean isClick = config.activationMethod.equals(ActivationMethod.CLICK);
+        boolean isMouse = config.activationMethod.equals(ActivationMethod.MOUSE);
 
         if (config.showPosMessages) {
             String second = Random.formatVec3(secondPosition, "%,.2f");
@@ -357,12 +382,12 @@ public class BlockCounterClient implements ClientModInitializer {
         int dist;
         if (this.lineConfigService.isAxisAligned()) {
             if (!this.lineConfigService.isTwoAxis()) {
-                dist = BlockCalculations.calculateBlocksOne(firstPosition, secondPosition, isClick);
+                dist = BlockCalculations.calculateBlocksOne(firstPosition, secondPosition, isMouse);
             } else {
-                dist = BlockCalculations.calculateBlocksTwo(firstPosition, secondPosition, isClick);
+                dist = BlockCalculations.calculateBlocksTwo(firstPosition, secondPosition, isMouse);
             }
         } else {
-            dist = BlockCalculations.calculateBlocksFree(firstPosition, secondPosition, isClick);
+            dist = BlockCalculations.calculateBlocksFree(firstPosition, secondPosition, isMouse);
         }
 
         String distLong = "Distance: %s %s";

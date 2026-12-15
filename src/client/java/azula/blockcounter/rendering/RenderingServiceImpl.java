@@ -13,10 +13,11 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.*;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderPassRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelTerrainRenderContext;
 import net.fabricmc.loader.api.FabricLoader;
-//import net.irisshaders.iris.api.v0.IrisApi;
-//import net.irisshaders.iris.api.v0.IrisProgram;
+import net.irisshaders.iris.api.v0.IrisApi;
+import net.irisshaders.iris.api.v0.IrisProgram;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.StagedVertexBuffer;
@@ -38,7 +39,7 @@ public class RenderingServiceImpl implements RenderingService {
 
     private static final int BINDING_INDEX = 0;
 
-    private static final RenderPipeline QUAD_PIPELINE = RenderPipelines.dynamicPipeline(null, "pipeline/block_counter_quad", (_) -> {
+    private static final RenderPipeline QUAD_PIPELINE = RenderPipelines.dynamicPipeline(null, "block_counter_quad", (_) -> {
         RenderPipeline.Builder builder = RenderPipeline
                 .builder(RenderPipelines.GLOBALS_SNIPPET)
                 .withBindGroupLayout(BindGroupLayouts.PROJECTION)
@@ -49,12 +50,12 @@ public class RenderingServiceImpl implements RenderingService {
                 .withPrimitiveTopology(PrimitiveTopology.QUADS)
                 .withDepthStencilState(Optional.empty())
                 .withVertexBinding(BINDING_INDEX, DefaultVertexFormat.POSITION_COLOR)
-                .withColorTargetState(new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_ALL));
+                .withColorTargetState(new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), ColorTargetState.WRITE_ALL));
 
         return RenderPipelines.finishDynamicPipeline(builder, "block_counter", false, null, null, "_quad");
     });
 
-    private static final RenderPipeline LINE_PIPELINE = RenderPipelines.dynamicPipeline(null, "pipeline/block_counter_line", (_) -> {
+    private static final RenderPipeline LINE_PIPELINE = RenderPipelines.dynamicPipeline(null, "block_counter_line", (_) -> {
         RenderPipeline.Builder builder = RenderPipeline
                 .builder(RenderPipelines.GLOBALS_SNIPPET)
                 .withBindGroupLayout(BindGroupLayouts.PROJECTION)
@@ -65,23 +66,30 @@ public class RenderingServiceImpl implements RenderingService {
                 .withFragmentShader("core/rendertype_lines")
                 .withDepthStencilState(Optional.empty())
                 .withVertexBinding(BINDING_INDEX, DefaultVertexFormat.POSITION_COLOR_NORMAL_LINE_WIDTH)
-                .withColorTargetState(new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_ALL));
+                .withColorTargetState(new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), ColorTargetState.WRITE_ALL));
 
         return RenderPipelines.finishDynamicPipeline(builder, "block_counter", false, null, null, "_line");
     });
 
-    private static final StagedVertexBuffer quadStagedBuffer = new StagedVertexBuffer(() -> "Quad Buffer", RenderType.SMALL_BUFFER_SIZE);
-    private static final StagedVertexBuffer lineStagedBuffer = new StagedVertexBuffer(() -> "Line Buffer", RenderType.SMALL_BUFFER_SIZE);
+    private static final RenderPassLayout RENDER_PASS_LAYOUT = RenderPassLayout.simple("block_counter_layout", GpuFormat.RGBA8_UNORM, 1);
+
+    private static final StagedVertexBuffer QUAD_STAGED_BUFFER = new StagedVertexBuffer(() -> "Quad Buffer", RenderType.SMALL_BUFFER_SIZE);
+    private static final StagedVertexBuffer LINE_STAGED_BUFFER = new StagedVertexBuffer(() -> "Line Buffer", RenderType.SMALL_BUFFER_SIZE);
+
+    private static StagedVertexBuffer.Draw QUAD_DRAW;
+    private static StagedVertexBuffer.Draw LINE_DRAW;
 
     private static final Vector4f COLOR_MODULATOR = new Vector4f(1f, 1f, 1f, 1f);
     private static final Vector3f MODEL_OFFSET = new Vector3f();
     private static final Matrix4f TEXTURE_MATRIX = new Matrix4f();
 
+    private static boolean USING_IRIS = false;
+
     public RenderingServiceImpl() {
-        boolean usingIris = FabricLoader.getInstance().isModLoaded("iris");
-        if (usingIris) {
-//            IrisApi.getInstance().assignPipeline(LINE_PIPELINE, IrisProgram.LINES);
-//            IrisApi.getInstance().assignPipeline(QUAD_PIPELINE, IrisProgram.BASIC);
+        USING_IRIS = FabricLoader.getInstance().isModLoaded("iris");
+        if (USING_IRIS) {
+            IrisApi.getInstance().assignPipeline(LINE_PIPELINE, IrisProgram.LINES);
+            IrisApi.getInstance().assignPipeline(QUAD_PIPELINE, IrisProgram.BASIC);
         }
     }
 
@@ -99,63 +107,79 @@ public class RenderingServiceImpl implements RenderingService {
     }
 
     @Override
-    public void renderQuadBuffer(LevelRenderContext context, BlockRenderingService.BlockCounterRenderState renderState) {
+    public void prepareQuadBuffer(LevelTerrainRenderContext context, BlockRenderingService.BlockCounterRenderState renderState) {
         VertexFormat quadFormat = QUAD_PIPELINE.getVertexFormatBinding(BINDING_INDEX);
 
         assert quadFormat != null;
 
         PrimitiveTopology primitive = QUAD_PIPELINE.getPrimitiveTopology();
-        StagedVertexBuffer.Draw draw = quadStagedBuffer.appendDraw(quadFormat, primitive, RenderSystem.getProjectionType().vertexSorting());
+        QUAD_DRAW = QUAD_STAGED_BUFFER.appendDraw(quadFormat, primitive, RenderSystem.getProjectionType().vertexSorting());
 
-        this.renderQuads(context, renderState, draw);
+        this.renderQuads(context, renderState);
 
-        quadStagedBuffer.upload();
-
-        StagedVertexBuffer.ExecuteInfo execution = quadStagedBuffer.getExecuteInfo(draw);
-
-        if (execution != null) {
-            draw(Minecraft.getInstance(), execution, QUAD_PIPELINE);
-        }
-
-        quadStagedBuffer.endFrame();
+        QUAD_STAGED_BUFFER.upload();
     }
 
     @Override
-    public void renderLineBuffer(LevelRenderContext context, BlockRenderingService.BlockCounterRenderState renderState) {
+    public void renderLineBuffer(LevelRenderPassRenderContext context) {
+        StagedVertexBuffer.ExecuteInfo execution = LINE_STAGED_BUFFER.getExecuteInfo(LINE_DRAW);
+
+        if (execution != null) {
+            draw(context.renderPass(), execution, LINE_PIPELINE);
+        }
+
+        LINE_STAGED_BUFFER.endDraw();
+    }
+
+    @Override
+    public void renderQuadBuffer(LevelRenderPassRenderContext context) {
+        StagedVertexBuffer.ExecuteInfo execution = QUAD_STAGED_BUFFER.getExecuteInfo(QUAD_DRAW);
+
+        if (execution != null) {
+            draw(context.renderPass(), execution, QUAD_PIPELINE);
+        }
+    }
+
+    @Override
+    public void endFrame(azula.blockcounter.config.RenderType renderType) {
+        switch (renderType) {
+            case SOLID -> QUAD_STAGED_BUFFER.endFrame();
+            case EDGE_ONLY -> LINE_STAGED_BUFFER.endFrame();
+            case SOLID_EDGE -> {
+                QUAD_STAGED_BUFFER.endFrame();
+                LINE_STAGED_BUFFER.endFrame();
+            }
+        }
+    }
+
+    @Override
+    public void prepareLineBuffer(LevelTerrainRenderContext context, BlockRenderingService.BlockCounterRenderState renderState) {
         VertexFormat lineFormat = LINE_PIPELINE.getVertexFormatBinding(BINDING_INDEX);
 
         assert lineFormat != null;
 
         PrimitiveTopology primitive = LINE_PIPELINE.getPrimitiveTopology();
-        StagedVertexBuffer.Draw draw = lineStagedBuffer.appendDraw(lineFormat, primitive, null);
+        LINE_DRAW = LINE_STAGED_BUFFER.appendDraw(lineFormat, primitive, null);
 
-        this.renderLines(context, renderState, draw);
+        this.renderLines(context, renderState);
 
-        lineStagedBuffer.upload();
-
-        StagedVertexBuffer.ExecuteInfo execution = lineStagedBuffer.getExecuteInfo(draw);
-
-        if (execution != null) {
-            draw(Minecraft.getInstance(), execution, LINE_PIPELINE);
-        }
-
-        lineStagedBuffer.endFrame();
+        LINE_STAGED_BUFFER.upload();
     }
 
-    private void renderQuads(LevelRenderContext context, BlockRenderingService.BlockCounterRenderState renderState, StagedVertexBuffer.Draw draw) {
+    private void renderQuads(LevelTerrainRenderContext context, BlockRenderingService.BlockCounterRenderState renderState) {
         Vec3 camera = context.levelState().cameraRenderState.pos;
 
-        final VertexConsumer builder = quadStagedBuffer.getVertexBuilder(draw);
+        final VertexConsumer builder = QUAD_STAGED_BUFFER.getVertexBuilder(QUAD_DRAW);
 
         for (Vec3 pos : renderState.positions()) {
             this.addSolidBlockToBuffer(builder, pos.subtract(camera).toVector3f());
         }
     }
 
-    private void renderLines(LevelRenderContext context, BlockRenderingService.BlockCounterRenderState renderState, StagedVertexBuffer.Draw draw) {
+    private void renderLines(LevelTerrainRenderContext context, BlockRenderingService.BlockCounterRenderState renderState) {
         Vec3 camera = context.levelState().cameraRenderState.pos;
 
-        final VertexConsumer builder = lineStagedBuffer.getVertexBuilder(draw);
+        final VertexConsumer builder = LINE_STAGED_BUFFER.getVertexBuilder(LINE_DRAW);
 
         for (Vec3 pos : renderState.positions()) {
             this.addEdgedBlockToBuffer(builder, pos.subtract(camera).toVector3f());
@@ -262,33 +286,49 @@ public class RenderingServiceImpl implements RenderingService {
         buffer.addVertex(front_tr.x, front_tr.y, front_tr.z).setColor(this.edgeColor.getRGB()).setNormal(1, 1, 1).setLineWidth(1.0f);
     }
 
-    private static void draw(Minecraft client, StagedVertexBuffer.ExecuteInfo execution, RenderPipeline pipeline) {
+    private static void draw(RenderPass renderPassActive, StagedVertexBuffer.ExecuteInfo execution, RenderPipeline pipeline) {
+        if (execution == null) return;
+
         GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(),
                 COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
 
-        RenderTarget mainTarget = client.gameRenderer.mainRenderTarget();
+        RenderTarget mainTarget = Minecraft.getInstance().gameRenderer.mainRenderTarget();
         GpuTextureView colorTexture = mainTarget.getColorTextureView();
 
         assert colorTexture != null;
 
-        try (RenderPass renderPass = RenderSystem.getDevice()
-                .createCommandEncoder()
-                .createRenderPass(() -> BlockCounterClient.MOD_ID + " render pipeline rendering",
-                        colorTexture, Optional.empty())) {
-            renderPass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
+        // this is pretty hacky, probably a better way to do it but who cares *shrug*
+        if (USING_IRIS) {
+            if (IrisApi.getInstance().isShaderPackInUse()) {
+                try (RenderPass renderPass = RenderSystem.getDevice()
+                        .createCommandEncoder()
+                        .createRenderPass(() -> BlockCounterClient.MOD_ID + " render pipeline rendering",
+                                RENDER_PASS_LAYOUT,
+                                colorTexture, Optional.empty())) {
+                    useRenderPass(renderPass, pipeline, dynamicTransforms, execution);
+                }
 
-            RenderSystem.bindDefaultUniforms(renderPass);
-            renderPass.setUniform("DynamicTransforms", dynamicTransforms);
-
-            renderPass.setVertexBuffer(0, execution.vertexBuffer().slice());
-            renderPass.setIndexBuffer(execution.indexBuffer(), execution.indexType());
-
-            renderPass.drawIndexed(execution.indexCount(), 1, execution.firstIndex(), execution.baseVertex(), 0);
+                return;
+            }
         }
+
+        useRenderPass(renderPassActive, pipeline, dynamicTransforms, execution);
+    }
+
+    private static void useRenderPass(RenderPass renderPass, RenderPipeline pipeline, GpuBufferSlice dynamicTransforms, StagedVertexBuffer.ExecuteInfo execution) {
+        renderPass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, renderPass.activeSubpass()));
+
+        RenderSystem.bindDefaultUniforms(renderPass);
+        renderPass.setUniform("DynamicTransforms", dynamicTransforms);
+
+        renderPass.setVertexBuffer(0, execution.vertexBuffer().slice());
+        renderPass.setIndexBuffer(execution.indexBuffer(), execution.indexType());
+
+        renderPass.drawIndexed(execution.indexCount(), 1, execution.firstIndex(), execution.baseVertex(), 0);
     }
 
     public static void close() {
-        quadStagedBuffer.close();
-        lineStagedBuffer.close();
+        QUAD_STAGED_BUFFER.close();
+        LINE_STAGED_BUFFER.close();
     }
 }
